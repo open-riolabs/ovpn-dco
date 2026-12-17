@@ -1,8 +1,8 @@
-# Esempio: sostituisce d3vilh/openvpn-server mantenendo openvpn-ui.
+# Example: replaces d3vilh/openvpn-server while keeping openvpn-ui.
 services:
   openvpn:
     container_name: openvpn
-    image: ghcr.io/OWNER/openvpn-server-dco:2.7.0
+    image: ghcr.io/open-riolabs/openvpn-server-dco:2.7.0
     privileged: false
     cap_add:
       - NET_ADMIN
@@ -22,7 +22,7 @@ services:
     image: d3vilh/openvpn-ui:latest
     environment:
       - OPENVPN_ADMIN_USERNAME=admin
-      - OPENVPN_ADMIN_PASSWORD=CAMBIAMI
+      - OPENVPN_ADMIN_PASSWORD=CHANGE_ME
     privileged: true
     ports:
       - "8080:8080/tcp"

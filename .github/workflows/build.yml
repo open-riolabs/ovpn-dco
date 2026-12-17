@@ -2,15 +2,15 @@ name: build
 
 on:
   push:
-    branches: [main]
+    branches: [master]
     tags: ['v*']
   workflow_dispatch:
     inputs:
       ovpn_version:
-        description: 'Versione OpenVPN'
+        description: 'OpenVPN version'
         default: '2.7.0'
   schedule:
-    - cron: '17 3 * * 1'   # rebuild settimanale: aggiorna la base d3vilh
+    - cron: '17 3 * * 1'   # weekly rebuild: picks up d3vilh base updates
 
 env:
   IMAGE: ghcr.io/${{ github.repository_owner }}/openvpn-server-dco
@@ -40,7 +40,7 @@ jobs:
           images: ${{ env.IMAGE }}
           tags: |
             type=raw,value=${{ env.OVPN_VERSION }}
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/master' }}
             type=semver,pattern={{version}}
             type=sha,format=short
 

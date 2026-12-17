@@ -1,24 +1,24 @@
 # openvpn-server-dco
 
-Immagine Docker di **OpenVPN 2.7 con DCO (Data Channel Offload)**, basata su
-[`d3vilh/openvpn-server`](https://github.com/d3vilh/openvpn-server) e compatibile con
+Docker image of **OpenVPN 2.7 with DCO (Data Channel Offload)**, based on
+[`d3vilh/openvpn-server`](https://github.com/d3vilh/openvpn-server) and compatible with
 [`d3vilh/openvpn-ui`](https://github.com/d3vilh/openvpn-ui).
 
-Con DCO la cifratura del traffico avviene nel kernel (modulo `ovpn`), non nel processo
-`openvpn` single-thread: throughput molto più alto e CPU molto più bassa.
+With DCO, data-channel encryption runs in the kernel (`ovpn` module) instead of the
+single-threaded `openvpn` process: much higher throughput and much lower CPU usage.
 
-## Requisiti host
+## Host requirements
 
-| Requisito | Verifica |
+| Requirement | Check |
 |---|---|
-| Linux >= 6.16 (modulo `ovpn` incluso) | `uname -r` · `modinfo ovpn` |
-| CPU con AES-NI | `grep -c aes /proc/cpuinfo` (> 0) |
+| Linux >= 6.16 (ships the `ovpn` module) | `uname -r` · `modinfo ovpn` |
+| CPU with AES-NI | `grep -c aes /proc/cpuinfo` (> 0) |
 | Docker + compose plugin | `docker compose version` |
 
-Kernel più vecchi: usare il modulo da
+Older kernels: use the module from
 [ovpn-backports](https://github.com/OpenVPN/ovpn-backports).
 
-## 1. Caricare il modulo all'avvio
+## 1. Load the module at boot
 
 ```bash
 echo ovpn | sudo tee /etc/modules-load.d/ovpn.conf
@@ -26,72 +26,73 @@ sudo modprobe ovpn
 lsmod | grep ovpn
 ```
 
-## 2. Immagine
+## 2. Image
 
-**Da GHCR:**
+**From GHCR:**
 ```bash
-docker pull ghcr.io/OWNER/openvpn-server-dco:2.7.0
+docker pull ghcr.io/open-riolabs/openvpn-server-dco:2.7.0
 ```
 
-**Build locale:**
+**Local build:**
 ```bash
 docker build -t openvpn-server-dco:2.7.0 .
 docker build --build-arg OVPN_VERSION=2.7.1 -t openvpn-server-dco:2.7.1 .
 ```
-La build fallisce apposta se il binario non riporta `[DCO]` in `openvpn --version`.
+The build fails on purpose if `openvpn --version` does not report `[DCO]`.
 
 ## 3. Compose
 
-Vedi [`docker-compose.example.yaml`](docker-compose.example.yaml). Rispetto all'originale
-cambia solo l'immagine del servizio `openvpn`. Serve `cap_add: NET_ADMIN`.
+See [`docker-compose.example.yaml`](docker-compose.example.yaml). Compared to the original
+stack only the image of the `openvpn` service changes. `cap_add: NET_ADMIN` is required.
 
-## 4. server.conf compatibile con DCO
+## 4. DCO-compatible server.conf
 
 ```
 topology subnet
 data-ciphers AES-256-GCM:AES-128-GCM:CHACHA20-POLY1305
-# NON usare: comp-lzo, compress, fragment, cipher non-AEAD (es. AES-256-CBC)
+# DO NOT use: comp-lzo, compress, fragment, non-AEAD ciphers (e.g. AES-256-CBC)
 ```
-Controllo rapido:
+Quick check:
 ```bash
 grep -nE '^(cipher|data-ciphers|comp|compress|fragment|topology)' /path/server.conf
 ```
 
-## 5. Verifica
+## 5. Verify
 
 ```bash
 docker compose up -d openvpn
 docker logs openvpn 2>&1 | grep -iE 'dco|OpenVPN 2\.'
 docker exec openvpn ip -d link show tun0 | grep -i ovpn
 ```
-- DCO attivo → log con `DCO version: ...`, `ip -d link` mostra tipo `ovpn`
-- DCO non attivo → log `DCO disabled because ...` indica l'opzione da rimuovere
+- DCO active → the log shows `DCO version: ...` and `ip -d link` shows link type `ovpn`
+- DCO not active → the log line `DCO disabled because ...` names the option to remove
 
-Test di throughput:
+Throughput test:
 ```bash
 # server
 docker run -d --rm --name iperf -p 5201:5201 -p 5201:5201/udp networkstatic/iperf3 -s
-# client (tramite VPN)
-iperf3 -c <IP_LAN_SERVER> -t 20 -P 4
-iperf3 -c <IP_LAN_SERVER> -t 20 -P 4 -R
+# client (through the VPN)
+iperf3 -c <SERVER_LAN_IP> -t 20 -P 4
+iperf3 -c <SERVER_LAN_IP> -t 20 -P 4 -R
 docker stop iperf
 ```
 
 ## Rollback
 
 ```bash
-sed -i 's#ghcr.io/OWNER/openvpn-server-dco:2.7.0#d3vilh/openvpn-server:latest#' docker-compose.yaml
+sed -i 's#ghcr.io/open-riolabs/openvpn-server-dco:2.7.0#d3vilh/openvpn-server:latest#' docker-compose.yaml
 docker compose up -d openvpn
 ```
 
-## Client
+## Clients
 
-- Client 2.6+ compatibili.
-- Windows: OpenVPN GUI 2.6+/2.7 e OpenVPN Connect usano il driver `ovpn-dco-win`.
-- Il `.ovpn` non deve contenere `compress`, `comp-lzo` o `fragment`.
+- OpenVPN 2.6+ clients are compatible.
+- Windows: OpenVPN GUI 2.6+/2.7 and OpenVPN Connect use the `ovpn-dco-win` driver.
+- The `.ovpn` profile must not contain `compress`, `comp-lzo` or `fragment`.
 
 ## CI
 
-`.github/workflows/build.yml` costruisce `linux/amd64` e `linux/arm64` e pubblica su
-`ghcr.io/<owner>/openvpn-server-dco` a ogni push su `main`, tag `v*`, manualmente
-(con versione OpenVPN a scelta) e ogni lunedì per includere gli aggiornamenti della base.
+`.github/workflows/build.yml` builds `linux/amd64` and `linux/arm64` and publishes to
+`ghcr.io/<owner>/openvpn-server-dco` on every push to `master`, on `v*` tags, manually
+(with a selectable OpenVPN version) and every Monday to pick up base image updates.
+The `latest` tag is only published from `master`.
